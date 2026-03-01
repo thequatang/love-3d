@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Gallery - Trái Tim & Hình Ảnh</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        overflow: hidden;
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        background: #000;
+      }
+
+      #canvas-container {
+        width: 100vw;
+        height: 100vh;
+      }
+
+      .controls {
+        position: fixed;
+        top: 20px;
+        left: 20px;
+        z-index: 100;
+        background: rgba(0, 0, 0, 0.8);
+        padding: 20px;
+        border-radius: 15px;
+        color: white;
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        min-width: 200px;
+      }
+
+      .controls h2 {
+        margin-bottom: 15px;
+        font-size: 18px;
+        color: #ff6b9d;
+      }
+
+      .btn {
+        display: block;
+        width: 100%;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: white;
+        border: none;
+        padding: 12px 20px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 14px;
+        margin-bottom: 10px;
+        transition: transform 0.3s;
+      }
+
+      .btn:hover {
+        transform: scale(1.05);
+      }
+
+      .btn.danger {
+        background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+      }
+
+      .btn.success {
+        background: linear-gradient(135deg, #26de81, #20bf6b);
+      }
+
+      input[type="file"] {
+        display: none;
+      }
+
+      .file-label {
+        display: block;
+        text-align: center;
+        padding: 12px 20px;
+        background: linear-gradient(135deg, #ffd93d, #f39c12);
+        color: #000;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: transform 0.3s;
+        font-weight: bold;
+        margin-bottom: 10px;
+      }
+
+      .file-label:hover {
+        transform: scale(1.05);
+      }
+
+      .instructions {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(0, 0, 0, 0.8);
+        padding: 15px 30px;
+        border-radius: 30px;
+        color: white;
+        font-size: 14px;
+        backdrop-filter: blur(10px);
+      }
+
+      .loading {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        color: white;
+        font-size: 24px;
+        z-index: 1000;
+      }
+
+      .image-count {
+        font-size: 12px;
+        opacity: 0.7;
+        margin-top: 10px;
+      }
+
+      #error-msg {
+        color: #ff6b6b;
+        font-size: 12px;
+        margin-top: 10px;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="loading" id="loading">Đang tải...</div>
+
+    <div class="controls">
+      <h2>🎨 Panel Điều Khiển</h2>
+
+      <label class="file-label">
+        📷 Thêm Hình Ảnh
+        <input type="file" id="imageInput" accept="image/*" multiple />
+      </label>
+
+      <button class="btn success" onclick="toggleAutoRotate()">
+        ⚡ Tự Xoay: Tắt
+      </button>
+      <button class="btn" onclick="resetCamera()">🔄 Reset Camera</button>
+      <button class="btn danger" onclick="clearImages()">
+        🗑️ Xóa Tất Cả Hình
+      </button>
+
+      <p class="image-count">Số hình đã thêm: <span id="imageCount">0</span></p>
+      <p id="error-msg"></p>
+    </div>
+
+    <div class="instructions">
+      🖱️ Đè chuột trái + kéo để xoay | 🔄 Cuộn để phóng to/thu nhỏ
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+      let scene, camera, renderer, controls;
+      let heartMesh;
+      let imageMeshes = [];
+      let textMeshes = [];
+
+      function createLoveText() {
+        const colors = [
+          "#ff6b9d",
+          "#ff3366",
+          "#ff6699",
+          "#ff99cc",
+          "#ffffff",
+          "#ff0066",
+        ];
+
+        for (let i = 0; i < 50; i++) {
+          // Chọn ngẫu nhiên một trong 3 từ
+          const phrases = ["I Love You", "Anh Yêu Em"];
+          const text = phrases[i % 2];
+          const canvas = document.createElement("canvas");
+          const ctx = canvas.getContext("2d");
+          canvas.width = 500;
+          canvas.height = 200;
+
+          // Màu chữ
+          const color = colors[i % colors.length];
+          ctx.fillStyle = color;
+          ctx.font = "bold 60px Arial";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.shadowColor = "#ff0000";
+          ctx.shadowBlur = 15;
+          ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+
+          const texture = new THREE.CanvasTexture(canvas);
+          const material = new THREE.MeshBasicMaterial({
+            map: texture,
+            transparent: true,
+            side: THREE.DoubleSide,
+          });
+
+          const geometry = new THREE.PlaneGeometry(1.5, 0.75);
+          const mesh = new THREE.Mesh(geometry, material);
+
+          // === QUỸ ĐẠO KHÁC NHAU ===
+          mesh.userData = {
+            // Góc ban đầu
+            angle: Math.random() * Math.PI * 2,
+            // Tốc độ quay khác nhau
+            speed: 0.0005 + Math.random() * 0.01,
+            // Bán kính quỹ đạo
+            radiusX: 4 + Math.random() * 4, // Bán kính theo trục X
+            radiusY: 2 + Math.random() * 3, // Bán kính theo trục Y (chiều cao)
+            radiusZ: 4 + Math.random() * 4, // Bán kính theo trục Z
+            // Độ nghiêng quỹ đạo
+            tiltX: (Math.random() - 0.5) * 1,
+            tiltZ: (Math.random() - 0.5) * 1,
+            // Tự xoay
+            rotSpeed: (Math.random() - 0.5) * 0.05,
+            // Thời gian bắt đầu ngẫu nhiên
+            timeOffset: Math.random() * 100,
+          };
+
+          textMeshes.push(mesh);
+          scene.add(mesh);
+        }
+      }
+      let isAutoRotate = false;
+      let autoRotateBtn;
+
+      function init() {
+        scene = new THREE.Scene();
+
+        camera = new THREE.PerspectiveCamera(
+          75,
+          window.innerWidth / window.innerHeight,
+          0.1,
+          1000,
+        );
+        camera.position.set(0, 0, 8);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setClearColor(0x000000, 1);
+        document
+          .getElementById("canvas-container")
+          .appendChild(renderer.domElement);
+
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.enablePan = false;
+        controls.minDistance = 3;
+        controls.maxDistance = 20;
+
+        // Ánh sáng
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const pointLight = new THREE.PointLight(0xff6b9d, 1.5, 100);
+        pointLight.position.set(5, 5, 5);
+        scene.add(pointLight);
+
+        const pointLight2 = new THREE.PointLight(0x667eea, 1.5, 100);
+        pointLight2.position.set(-5, -5, 5);
+        scene.add(pointLight2);
+
+        const pointLight3 = new THREE.PointLight(0xffffff, 0.5, 50);
+        pointLight3.position.set(0, 0, 10);
+        scene.add(pointLight3);
+
+        createHeart();
+        createParticles();
+        createLoveText();
+
+        document.getElementById("loading").style.display = "none";
+
+        autoRotateBtn = document.querySelector(".btn.success");
+
+        window.addEventListener("resize", onWindowResize);
+        document
+          .getElementById("imageInput")
+          .addEventListener("change", handleImageUpload);
+
+        animate();
+      }
+
+      function createHeart() {
+        const x = 0,
+          y = 0;
+        const heartShape = new THREE.Shape();
+
+        heartShape.moveTo(x + 0.5, y + 0.5);
+        heartShape.bezierCurveTo(x + 0.5, y + 0.5, x + 0.4, y, x, y);
+        heartShape.bezierCurveTo(
+          x - 0.6,
+          y,
+          x - 0.6,
+          y + 0.7,
+          x - 0.6,
+          y + 0.7,
+        );
+        heartShape.bezierCurveTo(
+          x - 0.6,
+          y + 1.1,
+          x - 0.3,
+          y + 1.54,
+          x + 0.5,
+          y + 1.9,
+        );
+        heartShape.bezierCurveTo(
+          x + 1.2,
+          y + 1.54,
+          x + 1.6,
+          y + 1.1,
+          x + 1.6,
+          y + 0.7,
+        );
+        heartShape.bezierCurveTo(x + 1.6, y + 0.7, x + 1.6, y, x + 1.0, y);
+        heartShape.bezierCurveTo(
+          x + 0.7,
+          y,
+          x + 0.5,
+          y + 0.5,
+          x + 0.5,
+          y + 0.5,
+        );
+
+        const extrudeSettings = {
+          depth: 0.8,
+          bevelEnabled: true,
+          bevelSegments: 2,
+          steps: 2,
+          bevelSize: 0.1,
+          bevelThickness: 0.1,
+        };
+
+        const geometry = new THREE.ExtrudeGeometry(heartShape, extrudeSettings);
+
+        const material = new THREE.MeshPhongMaterial({
+          color: 0xff3366,
+          emissive: 0xff1144,
+          emissiveIntensity: 0.3,
+          shininess: 100,
+          transparent: true,
+          opacity: 0.9,
+        });
+
+        heartMesh = new THREE.Mesh(geometry, material);
+        heartMesh.scale.set(1.5, 1.5, 1.5);
+        heartMesh.position.set(0, 0, 0);
+        heartMesh.rotation.z = Math.PI;
+
+        geometry.center();
+
+        scene.add(heartMesh);
+      }
+
+      function handleImageUpload(event) {
+        const files = event.target.files;
+        if (!files.length) return;
+
+        showError("");
+        const totalFiles = files.length;
+
+        // Lưu số lượng ảnh cũ trước khi thêm batch mới
+        const existingCount = imageMeshes.length;
+
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+
+          if (!file.type.startsWith("image/")) {
+            showError("File không phải là hình ảnh!");
+            continue;
+          }
+
+          const reader = new FileReader();
+
+          reader.onload = function (e) {
+            const imageUrl = e.target.result;
+            const img = new Image();
+
+            img.onload = function () {
+              // Truyền thêm 3 tham số: ảnh, index trong batch, tổng số ảnh cũ
+              createImageMesh(img, i, existingCount);
+              updateImageCount();
+            };
+
+            img.onerror = function () {
+              showError("Lỗi khi tải hình ảnh!");
+            };
+
+            img.src = imageUrl;
+          };
+
+          reader.onerror = function () {
+            showError("Lỗi đọc file!");
+          };
+
+          reader.readAsDataURL(file);
+        }
+
+        event.target.value = "";
+      }
+      function createImageMesh(img, indexInBatch, existingCount) {
+        // Kích thước ảnh nhỏ hơn để không bị chạm
+        const aspectRatio = img.width / img.height;
+        const maxSize = 1.2; // Giảm kích thước xuống
+        let width, height;
+
+        if (aspectRatio > 1) {
+          width = maxSize;
+          height = maxSize / aspectRatio;
+        } else {
+          height = maxSize;
+          width = maxSize * aspectRatio;
+        }
+
+        const texture = new THREE.Texture(img);
+        texture.needsUpdate = true;
+
+        const geometry = new THREE.PlaneGeometry(width, height);
+
+        const material = new THREE.MeshBasicMaterial({
+          map: texture,
+          transparent: true,
+          side: THREE.DoubleSide,
+        });
+
+        const mesh = new THREE.Mesh(geometry, material);
+
+        // === LOGIC SẮP XẾP MỚI ===
+        const totalImages = existingCount + indexInBatch + 1;
+
+        // Xếp thành nhiều vòng (layers) nếu ảnh nhiều
+        // Mỗi vòng khoảng 8-10 ảnh
+        const imagesPerLayer = 8;
+        const layer = Math.floor(
+          (existingCount + indexInBatch) / imagesPerLayer,
+        );
+        const indexInLayer = (existingCount + indexInBatch) % imagesPerLayer;
+
+        // Bán kính tăng theo từng lớp
+        const radius = 4 + layer * 1.5;
+
+        // Góc chia đều cho mỗi vòng
+        const angle = (indexInLayer / imagesPerLayer) * Math.PI * 2;
+
+        mesh.position.x = Math.cos(angle) * radius;
+        mesh.position.z = Math.sin(angle) * radius;
+
+        // Dàn đều theo chiều cao theo từng lớp
+        mesh.position.y = layer * 0.5 + (Math.random() - 0.5) * 0.5;
+
+        // Hướng mặt vào giữa
+        mesh.lookAt(0, 0, 0);
+
+        mesh.userData = {
+          originalPos: mesh.position.clone(),
+          angle: angle,
+          radius: radius,
+        };
+
+        imageMeshes.push(mesh);
+        scene.add(mesh);
+
+        animateIn(mesh);
+      }
+      function updateImageCount() {
+        document.getElementById("imageCount").textContent = imageMeshes.length;
+      }
+
+      function showError(msg) {
+        const errorEl = document.getElementById("error-msg");
+        if (msg) {
+          errorEl.textContent = msg;
+          errorEl.style.display = "block";
+          setTimeout(() => {
+            errorEl.style.display = "none";
+          }, 3000);
+        } else {
+          errorEl.style.display = "none";
+        }
+      }
+
+      function createParticles() {
+        const particlesGeometry = new THREE.BufferGeometry();
+        const particlesCount = 1000;
+
+        const posArray = new Float32Array(particlesCount * 3);
+
+        for (let i = 0; i < particlesCount * 3; i++) {
+          posArray[i] = (Math.random() - 0.5) * 30;
+        }
+
+        particlesGeometry.setAttribute(
+          "position",
+          new THREE.BufferAttribute(posArray, 3),
+        );
+
+        const particlesMaterial = new THREE.PointsMaterial({
+          size: 0.02,
+          color: 0xff6b9d,
+          transparent: true,
+          opacity: 0.8,
+        });
+
+        const particlesMesh = new THREE.Points(
+          particlesGeometry,
+          particlesMaterial,
+        );
+        scene.add(particlesMesh);
+      }
+
+      function resetCamera() {
+        camera.position.set(0, 0, 8);
+        controls.reset();
+      }
+
+      function toggleAutoRotate() {
+        isAutoRotate = !isAutoRotate;
+        controls.autoRotate = isAutoRotate;
+        controls.autoRotateSpeed = 2;
+
+        autoRotateBtn.textContent = isAutoRotate
+          ? "⚡ Tự Xoay: Bật"
+          : "⚡ Tự Xoay: Tắt";
+      }
+
+      function clearImages() {
+        imageMeshes.forEach((mesh) => {
+          scene.remove(mesh);
+          if (mesh.geometry) mesh.geometry.dispose();
+          if (mesh.material) {
+            if (mesh.material.map) mesh.material.map.dispose();
+            mesh.material.dispose();
+          }
+        });
+        imageMeshes = [];
+        updateImageCount();
+      }
+
+      function animate() {
+        requestAnimationFrame(animate);
+
+        const time = Date.now() * 0.001;
+
+        // Xoay trái tim
+        if (heartMesh) {
+          heartMesh.rotation.y += 0.005;
+        }
+
+        // Ảnh dao động nhẹ
+        imageMeshes.forEach((mesh, i) => {
+          if (mesh.userData.originalPos) {
+            mesh.position.y =
+              mesh.userData.originalPos.y + Math.sin(time + i) * 0.2;
+          }
+        });
+
+        // === Chữ bay theo quỹ đạo ===
+        textMeshes.forEach((mesh) => {
+          const data = mesh.userData;
+
+          // Tăng góc theo thời gian
+          data.angle += data.speed;
+
+          // Tính vị trí theo quỹ đạo elip nghiêng
+          const t = data.angle + data.timeOffset;
+
+          mesh.position.x = Math.cos(t) * data.radiusX;
+          mesh.position.y = Math.sin(t) * data.radiusY + Math.sin(t * 2) * 0.5; // Thêm dao động lên xuống
+          mesh.position.z = Math.sin(t) * data.radiusZ;
+
+          // Nghiêng quỹ đạo
+          mesh.position.y += mesh.position.x * data.tiltX * 0.3;
+          mesh.position.z += mesh.position.x * data.tiltZ * 0.3;
+
+          // Tự xoay
+          mesh.rotation.z += data.rotSpeed;
+
+          // Luôn hướng về camera
+          mesh.lookAt(camera.position);
+        });
+        // ================================
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+
+      init();
+    </script>
+    <audio id="bgMusic" loop>
+      <source src="music.mp3" type="audio/mpeg" />
+    </audio>
+
+    <script>
+      document.addEventListener(
+        "click",
+        function () {
+          const music = document.getElementById("bgMusic");
+          music.play();
+        },
+        { once: true },
+      );
+    </script>
+  </body>
+</html>
